@@ -1,0 +1,7 @@
+services:
+  web:
+    build: .
+    image: sync-belt-rehang
+    ports:
+      - "8080:80"
+    restart: unless-stopped

@@ -1,0 +1,19 @@
+{
+  "name": "sync-belt-rehang",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "同步带复挂助手：找准手轮位置，试转与挂带",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host --port 4173",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.1",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.10",
+    "vitest": "^2.1.4"
+  }
+}
