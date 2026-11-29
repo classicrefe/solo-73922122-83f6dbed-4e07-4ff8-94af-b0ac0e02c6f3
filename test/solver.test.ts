@@ -43,8 +43,8 @@ describe('Frac 分数运算', () => {
 describe('computeRatios 传动速比', () => {
   it('沿传动链速比 = 齿数反比，未连手轮的轴为 null', () => {
     const { r, error } = computeRatios(4, 0, [
-      { a: 0, ta: 20, b: 1, tb: 30 },
-      { a: 1, ta: 24, b: 2, tb: 36 },
+      { a: 0, ta: 20, b: 1, tb: 30, limit: null },
+      { a: 1, ta: 24, b: 2, tb: 36, limit: null },
     ]);
     expect(error).toBeNull();
     expect(r[0]?.toString()).toBe('1');
@@ -55,9 +55,9 @@ describe('computeRatios 传动速比', () => {
 
   it('已挂带成环且速比矛盾时报冲突', () => {
     const { error } = computeRatios(3, 0, [
-      { a: 0, ta: 1, b: 1, tb: 1 },
-      { a: 1, ta: 1, b: 2, tb: 1 },
-      { a: 0, ta: 1, b: 2, tb: 2 },
+      { a: 0, ta: 1, b: 1, tb: 1, limit: null },
+      { a: 1, ta: 1, b: 2, tb: 1, limit: null },
+      { a: 0, ta: 1, b: 2, tb: 2, limit: null },
     ]);
     expect(error).toContain('冲突');
   });
@@ -88,8 +88,10 @@ describe('solve 找可挂位置', () => {
       n: 2,
       hand: 0,
       pos: [Frac.of(0), Frac.of(1, 3)],
-      belts: [{ a: 0, ta: 20, b: 1, tb: 40 }],
-      pending: { a: 0, ta: 20, b: 1, tb: 40 },
+      load: [Frac.zero(), Frac.zero()],
+      loadCheck: false,
+      belts: [{ a: 0, ta: 20, b: 1, tb: 40, limit: null }],
+      pending: { a: 0, ta: 20, b: 1, tb: 40, limit: null },
     });
     if (res.kind !== 'no-align') throw new Error(`应无法对齿，实际 ${res.kind}`);
     expect(res.reason).toContain('-40/3');
@@ -100,8 +102,10 @@ describe('solve 找可挂位置', () => {
       n: 2,
       hand: 0,
       pos: [Frac.of(0), Frac.of(0)],
-      belts: [{ a: 0, ta: 20, b: 1, tb: 40 }],
-      pending: { a: 0, ta: 30, b: 1, tb: 30 },
+      load: [Frac.zero(), Frac.zero()],
+      loadCheck: false,
+      belts: [{ a: 0, ta: 20, b: 1, tb: 40, limit: null }],
+      pending: { a: 0, ta: 30, b: 1, tb: 30, limit: null },
     });
     if (res.kind !== 'conflict') throw new Error(`应冲突，实际 ${res.kind}`);
     expect(res.reason).toContain('1/2');
@@ -112,8 +116,10 @@ describe('solve 找可挂位置', () => {
       n: 3,
       hand: 0,
       pos: [Frac.of(0), Frac.of(1, 10), Frac.of(0)],
-      belts: [{ a: 0, ta: 1, b: 1, tb: 2 }],
-      pending: { a: 1, ta: 1, b: 2, tb: 1 },
+      load: [Frac.zero(), Frac.zero(), Frac.zero()],
+      loadCheck: false,
+      belts: [{ a: 0, ta: 1, b: 1, tb: 2, limit: null }],
+      pending: { a: 1, ta: 1, b: 2, tb: 1, limit: null },
     });
     if (res.kind !== 'no-align') throw new Error(`应无法对齿，实际 ${res.kind}`);
     expect(res.reason).toContain('9/5');
@@ -124,8 +130,10 @@ describe('solve 找可挂位置', () => {
       n: 2,
       hand: 0,
       pos: [Frac.of(0), Frac.of(0)],
+      load: [Frac.zero(), Frac.zero()],
+      loadCheck: false,
       belts: [],
-      pending: { a: 0, ta: 10, b: 0, tb: 20 },
+      pending: { a: 0, ta: 10, b: 0, tb: 20, limit: null },
     });
     expect(res.kind).toBe('invalid');
   });
@@ -135,8 +143,10 @@ describe('solve 找可挂位置', () => {
       n: 4,
       hand: 0,
       pos: [Frac.of(0), Frac.of(0), Frac.of(0), Frac.of(0)],
+      load: [Frac.zero(), Frac.zero(), Frac.zero(), Frac.zero()],
+      loadCheck: false,
       belts: [],
-      pending: { a: 2, ta: 10, b: 3, tb: 10 },
+      pending: { a: 2, ta: 10, b: 3, tb: 10, limit: null },
     });
     expect(res.kind).toBe('invalid');
   });

@@ -215,6 +215,50 @@ button.danger {
   margin-bottom: 8px;
 }
 
+.load-panel {
+  margin-top: 10px;
+}
+
+.load-panel p {
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.load-panel ul {
+  margin: 6px 0 0;
+  padding-left: 20px;
+}
+
+.load-panel li {
+  font-size: 14px;
+  margin: 4px 0;
+}
+
+.load-verdict {
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.load-verdict.ok {
+  background: #f0fdf4;
+  border: 1px solid #86efac;
+  color: #166534;
+}
+
+.load-verdict.err {
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #b91c1c;
+}
+
+.load-verdict.warn {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  color: #92400e;
+}
+
 details summary {
   cursor: pointer;
   font-weight: 600;

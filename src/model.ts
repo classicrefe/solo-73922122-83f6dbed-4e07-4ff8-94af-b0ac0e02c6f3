@@ -6,6 +6,8 @@ export interface Belt {
   ta: number; // a 端带轮齿数，正整数
   b: number;
   tb: number;
+  /** A 端能传递的最大转矩；null = 未填写（开启负载校核时禁止试转），非负分数 */
+  limit: Frac | null;
 }
 
 /** 整机状态 */
@@ -13,8 +15,10 @@ export interface AppState {
   n: number; // 轴数，1..6
   hand: number; // 手轮轴号，0 起
   pos: Frac[]; // 各轴当前刻度（从对齿零位算起的圈数，可为分数）
+  load: Frac[]; // 各轴阻力矩（非负分数，空着按 0 算）
+  loadCheck: boolean; // 负载校核总开关
   belts: Belt[]; // 已挂带
-  pending: Belt; // 待挂带
+  pending: Belt; // 待挂带（未挂上，不参与负载校核）
 }
 
 export const MAX_SHAFTS = 6;
@@ -29,7 +33,9 @@ export function defaultState(): AppState {
     n: 4,
     hand: 0,
     pos: [Frac.of(0), Frac.of(1, 7), Frac.of(0), Frac.of(0)],
-    belts: [{ a: 0, ta: 20, b: 1, tb: 30 }],
-    pending: { a: 1, ta: 24, b: 2, tb: 36 },
+    load: [Frac.zero(), Frac.zero(), Frac.zero(), Frac.zero()],
+    loadCheck: false,
+    belts: [{ a: 0, ta: 20, b: 1, tb: 30, limit: null }],
+    pending: { a: 1, ta: 24, b: 2, tb: 36, limit: null },
   };
 }

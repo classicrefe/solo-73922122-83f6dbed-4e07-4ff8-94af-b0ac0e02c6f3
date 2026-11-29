@@ -1,6 +1,7 @@
 import { Frac } from './fraction';
 import { AppState, Belt, MAX_SHAFTS, beltLabel, defaultState } from './model';
 import { applyTurn, computeRatios, solve, tryHang, SolveResult } from './solver';
+import { checkLoad, LoadCheckResult } from './loadcheck';
 
 const BELT_COLORS = ['#2563eb', '#0891b2', '#7c3aed', '#c026d3', '#ea580c', '#16a34a', '#4f46e5', '#0d9488'];
 
@@ -33,6 +34,15 @@ export function initApp(root: HTMLElement): void {
   function parseTeeth(raw: string): number {
     const v = Number(raw);
     if (!Number.isInteger(v) || v < 1 || v > 9999) throw new Error('齿数须为 1~9999 的整数');
+    return v;
+  }
+
+  /** 阻力矩 / 带上限：空着按 0；否则须为非负的整数、小数或分数 */
+  function parseNonNegFrac(raw: string, what: string): Frac {
+    const s = raw.trim();
+    if (s === '') return Frac.zero();
+    const v = Frac.parse(s);
+    if (v.sign() < 0) throw new Error(`${what}不能为负数`);
     return v;
   }
 
@@ -74,6 +84,8 @@ export function initApp(root: HTMLElement): void {
     if (state.hand >= n) state.hand = n - 1;
     while (state.pos.length < n) state.pos.push(Frac.zero());
     state.pos.length = n;
+    while (state.load.length < n) state.load.push(Frac.zero());
+    state.load.length = n;
     const before = state.belts.length;
     state.belts = state.belts.filter((b) => b.a < n && b.b < n);
     if (state.belts.length < before) showMsg(`轴数减少，已移除超出范围的已挂带`, 'warn');
@@ -105,7 +117,14 @@ export function initApp(root: HTMLElement): void {
         el(
           'thead',
           {},
-          el('tr', {}, el('th', {}, '轴号'), el('th', {}, '当前刻度（圈）'), el('th', {}, '手轮')),
+          el(
+            'tr',
+            {},
+            el('th', {}, '轴号'),
+            el('th', {}, '当前刻度（圈）'),
+            el('th', {}, '阻力矩（非负分数，空=0）'),
+            el('th', {}, '手轮'),
+          ),
         ),
         shaftBody,
       ),
@@ -114,10 +133,10 @@ export function initApp(root: HTMLElement): void {
 
   // 2. 已挂带
   const beltsWrap = el('div');
-  const addBeltBtn = el('button', { type: 'button', class: 'minor' }, '＋ 添加已挂带');
+  const addBeltBtn = el('button', { type: 'button', class: 'minor', 'data-testid': 'add-belt-btn' }, '＋ 添加已挂带');
   addBeltBtn.addEventListener('click', () => {
     if (state.n < 2) return;
-    state.belts.push({ a: 0, ta: 20, b: 1, tb: 20 });
+    state.belts.push({ a: 0, ta: 20, b: 1, tb: 20, limit: null });
     rebuildBelts();
     refresh();
   });
@@ -146,6 +165,43 @@ export function initApp(root: HTMLElement): void {
   const resultPanel = el('div', { class: 'result', 'data-testid': 'result-panel' });
   app.append(el('section', { class: 'card' }, el('h2', {}, '④ 手轮该转到哪儿'), resultPanel));
 
+  // 4.5 负载校核开关（只校核手轮带动的部分）
+  const loadToggle = el('input', {
+    type: 'checkbox',
+    id: 'load-check-toggle',
+    'data-testid': 'load-check-toggle',
+  }) as HTMLInputElement;
+  loadToggle.checked = state.loadCheck;
+  const loadPanel = el('div', { class: 'load-panel', 'data-testid': 'load-panel' });
+  loadToggle.addEventListener('change', () => {
+    state.loadCheck = loadToggle.checked;
+    refresh();
+  });
+  app.append(
+    el(
+      'section',
+      { class: 'card' },
+      el('h2', {}, '⑤ 负载校核（开关）'),
+      el(
+        'label',
+        { class: 'row' },
+        loadToggle,
+        el(
+          'span',
+          {},
+          '开启后，点「试转」或「转到可挂位置」都按当时的连接和录入值校核；不通过就暂停转动，刻度和连接照旧',
+        ),
+      ),
+      el(
+        'p',
+        { class: 'hint' },
+        '给每根轴填阻力矩（空着按 0），给每条已挂带填 A 端能传递的最大转矩；均可填非负分数（整数、小数或 a/b）。' +
+          '校核把阻力矩与带上限按各轴相对手轮的速比精确折算到手轮，带可向任一端传力。',
+      ),
+      loadPanel,
+    ),
+  );
+
   // 5. 试转与挂带
   const deltaInput = el('input', {
     type: 'text',
@@ -158,12 +214,34 @@ export function initApp(root: HTMLElement): void {
   const gotoBtn = el('button', { type: 'button', 'data-testid': 'goto-btn' }, '转到可挂位置');
   const hangBtn = el('button', { type: 'button', class: 'primary', 'data-testid': 'hang-btn' }, '挂带');
   const msgPanel = el('div', { class: 'msg', 'data-testid': 'msg-panel' });
+
+  /**
+   * 开启负载校核时，转动前先按当时的连接和录入值校核。
+   * 返回 true 表示可以转；false 表示已暂停转动（提示已发出，刻度和连接不动）。
+   */
+  function gateTurn(): boolean {
+    if (!state.loadCheck) return true;
+    const chk = checkLoad(state);
+    if (chk.kind === 'ok') return true;
+    if (chk.kind === 'off') return true;
+    showMsg(chk.reason, 'err');
+    return false;
+  }
+
   turnBtn.addEventListener('click', () => {
+    if (fieldErrors.size > 0) {
+      showMsg('请先修正标红的输入', 'err');
+      return;
+    }
     let delta: Frac;
     try {
       delta = Frac.parse(deltaInput.value);
     } catch (e) {
       showMsg(`试转角度无效：${(e as Error).message}`, 'err');
+      return;
+    }
+    if (!gateTurn()) {
+      refresh();
       return;
     }
     const err = applyTurn(state, delta);
@@ -177,6 +255,10 @@ export function initApp(root: HTMLElement): void {
   });
   gotoBtn.addEventListener('click', () => {
     if (!lastResult || lastResult.kind !== 'ok' || lastResult.theta.isZero()) return;
+    if (!gateTurn()) {
+      refresh();
+      return;
+    }
     const theta = lastResult.theta;
     const err = applyTurn(state, theta);
     if (err) {
@@ -196,7 +278,11 @@ export function initApp(root: HTMLElement): void {
     if (res.ok) {
       const hung = { ...state.pending };
       state.belts.push(hung);
-      showMsg(`已挂上 ${beltLabel(hung)}：挂带当刻各轴刻度照留，之后试转按新连接联动`, 'ok');
+      const extra =
+        state.loadCheck && hung.limit === null
+          ? `新挂上的带${state.belts.length}还没填 A 端最大转矩，请补填后再试转。`
+          : '';
+      showMsg(`已挂上 ${beltLabel(hung)}：挂带当刻各轴刻度照留，之后试转按新连接联动。${extra}`, 'ok');
       rebuildBelts();
     } else {
       showMsg(`拒挂 —— ${res.reason}。刻度和连接都照旧。`, 'err');
@@ -210,7 +296,7 @@ export function initApp(root: HTMLElement): void {
     el(
       'section',
       { class: 'card' },
-      el('h2', {}, '⑤ 试转与挂带'),
+      el('h2', {}, '⑥ 试转与挂带'),
       el(
         'div',
         { class: 'row' },
@@ -231,7 +317,7 @@ export function initApp(root: HTMLElement): void {
     el(
       'section',
       { class: 'card' },
-      el('h2', {}, '⑥ 当前状态'),
+      el('h2', {}, '⑦ 当前状态'),
       svgWrap,
       el(
         'table',
@@ -260,6 +346,7 @@ export function initApp(root: HTMLElement): void {
     state = defaultState();
     fieldErrors.clear();
     nSelect.value = String(state.n);
+    loadToggle.checked = state.loadCheck;
     rebuildShaftTable();
     rebuildBelts();
     rebuildPending();
@@ -282,6 +369,16 @@ export function initApp(root: HTMLElement): void {
           el('li', {}, '结果给出从当前位置起、向前不到一圈内最早的可挂位置（分数）。'),
           el('li', {}, '找不到时分两种：无法对齿（差值在一圈内始终不是整数），或挂后传动冲突（闭环路速比矛盾）。'),
           el('li', {}, '挂带当刻各轴刻度照留，之后按新连接试转；拒挂时刻度和连接都照旧。'),
+          el(
+            'li',
+            {},
+            '负载校核（可开关）：只校核手轮带动的轴。各轴阻力矩 × 该轴相对手轮速比、各已挂带 A 端最大转矩 × 其 A 端轴速比，精确折算到手轮；带可向任一端传力。',
+          ),
+          el(
+            'li',
+            {},
+            '校核通过须能同时供足每根从动轴，且每条带都在上限内；供力不足时报出缺额最大的一组（组内总阻力 − 跨组各带上限之和）。组内有带没填上限则暂停转动、提示补填；校核不通过时刻度和连接照旧。',
+          ),
         ),
       ),
       el('div', { class: 'row' }, resetBtn),
@@ -313,6 +410,24 @@ export function initApp(root: HTMLElement): void {
         refresh();
       });
       posInputs.push(input);
+      const loadInput = el('input', {
+        type: 'text',
+        value: state.load[i].isZero() ? '' : state.load[i].toString(),
+        'data-load': String(i),
+        size: '10',
+        placeholder: '0',
+      }) as HTMLInputElement;
+      loadInput.addEventListener('input', () => {
+        try {
+          state.load[i] = parseNonNegFrac(loadInput.value, '阻力矩');
+          setError(`load-${i}`, null);
+          loadInput.classList.remove('bad');
+        } catch (e) {
+          setError(`load-${i}`, `轴${i + 1}阻力矩：${(e as Error).message}`);
+          loadInput.classList.add('bad');
+        }
+        refresh();
+      });
       const radio = el('input', {
         type: 'radio',
         name: 'hand',
@@ -324,7 +439,14 @@ export function initApp(root: HTMLElement): void {
         refresh();
       });
       shaftBody.append(
-        el('tr', {}, el('td', {}, `轴${i + 1}`), el('td', {}, input), el('td', {}, radio)),
+        el(
+          'tr',
+          {},
+          el('td', {}, `轴${i + 1}`),
+          el('td', {}, input),
+          el('td', {}, loadInput),
+          el('td', {}, radio),
+        ),
       );
     }
   }
@@ -338,6 +460,15 @@ export function initApp(root: HTMLElement): void {
     const selB = el('select', { 'data-belt': `${idx}-b` }, ...shaftOptions(b.b));
     const taInput = el('input', { type: 'number', min: '1', step: '1', value: String(b.ta), 'data-belt': `${idx}-ta` }) as HTMLInputElement;
     const tbInput = el('input', { type: 'number', min: '1', step: '1', value: String(b.tb), 'data-belt': `${idx}-tb` }) as HTMLInputElement;
+    const limitInput = el('input', {
+      type: 'text',
+      value: b.limit === null ? '' : b.limit.toString(),
+      'data-belt': `${idx}-limit`,
+      'data-testid': `belt-limit-${idx}`,
+      size: '8',
+      placeholder: '必填',
+      title: 'A 端能传递的最大转矩（非负分数），开启负载校核后必填',
+    }) as HTMLInputElement;
     selA.addEventListener('change', () => {
       b.a = Number(selA.value);
       validateBeltEnds(b, `belt-${idx}`);
@@ -370,6 +501,23 @@ export function initApp(root: HTMLElement): void {
       }
       refresh();
     });
+    limitInput.addEventListener('input', () => {
+      if (limitInput.value.trim() === '') {
+        b.limit = null;
+        setError(`belt-${idx}-limit`, null);
+        limitInput.classList.remove('bad');
+      } else {
+        try {
+          b.limit = parseNonNegFrac(limitInput.value, `第${idx + 1}条已挂带 A 端上限`);
+          setError(`belt-${idx}-limit`, null);
+          limitInput.classList.remove('bad');
+        } catch (e) {
+          setError(`belt-${idx}-limit`, `第${idx + 1}条已挂带 A 端上限：${(e as Error).message}`);
+          limitInput.classList.add('bad');
+        }
+      }
+      refresh();
+    });
     const delBtn = el('button', { type: 'button', class: 'minor danger' }, '删除');
     delBtn.addEventListener('click', () => {
       state.belts.splice(idx, 1);
@@ -392,6 +540,8 @@ export function initApp(root: HTMLElement): void {
       selB,
       el('label', {}, '齿数'),
       tbInput,
+      el('label', {}, 'A端最大转矩'),
+      limitInput,
       delBtn,
     );
   }
@@ -521,6 +671,89 @@ export function initApp(root: HTMLElement): void {
 
     // 示意图
     svgWrap.innerHTML = renderSvg(r);
+
+    // 负载校核面板（开关关闭时折叠不显示）
+    renderLoadPanel();
+  }
+
+  function renderLoadPanel(): void {
+    loadPanel.innerHTML = '';
+    if (!state.loadCheck) {
+      loadPanel.append(el('p', { class: 'hint' }, '校核已关闭：试转与转到可挂位置不做负载校核。'));
+      return;
+    }
+    const chk: LoadCheckResult = checkLoad(state);
+    if (chk.kind === 'off') return;
+    if (chk.kind === 'conflict' || chk.kind === 'missing') {
+      loadPanel.append(
+        el('div', { class: 'load-verdict warn', 'data-testid': 'load-warn' }, '⏸️ 转动将暂停'),
+        el('p', {}, chk.reason),
+      );
+      return;
+    }
+    if (chk.kind === 'short') {
+      const items: Node[] = [
+        el(
+          'div',
+          { class: 'load-verdict err', 'data-testid': 'load-short' },
+          `⛔ 供力不足：最大缺额 = ${chk.deficit}（折算到手轮）`,
+        ),
+        el('p', {}, chk.reason),
+        el(
+          'ul',
+          {},
+          el(
+            'li',
+            {},
+            `缺额最大的一组：${chk.group.map((i) => `轴${i + 1}`).join('、')}；` +
+              `组内总阻力（折算手轮）= ${chk.groupDemand}`,
+          ),
+          el(
+            'li',
+            {},
+            chk.crossing.length > 0
+              ? `跨组各带上限之和 = ${chk.crossing
+                  .map((c) => `带${c.belt + 1}:${c.capacity}`)
+                  .join(' + ')} = ${chk.groupDemand.sub(chk.deficit)}`
+              : '该组没有带与组外相连，跨组各带上限之和 = 0',
+          ),
+        ),
+      ];
+      loadPanel.append(...items);
+      return;
+    }
+    // ok
+    const nonzeroDemand = chk.demands.filter((d) => !d.demand.isZero());
+    const nonzeroCap = chk.capacities.filter((c) => !c.capacity.isZero());
+    loadPanel.append(
+      el(
+        'div',
+        { class: 'load-verdict ok', 'data-testid': 'load-ok' },
+        `✅ 校核通过：手轮需提供的总阻力矩（折算到手轮）= ${chk.total}`,
+      ),
+      el(
+        'ul',
+        {},
+        el(
+          'li',
+          {},
+          nonzeroDemand.length > 0
+            ? `各轴折算阻力：${nonzeroDemand
+                .map((d) => `轴${d.shaft + 1} → ${d.demand}`)
+                .join('，')}`
+            : '各轴阻力矩均为 0，折算阻力为 0',
+        ),
+        el(
+          'li',
+          {},
+          nonzeroCap.length > 0
+            ? `各带折算上限（A 端转矩 × A 端轴速比）：${nonzeroCap
+                .map((c) => `带${c.belt + 1} → ${c.capacity}`)
+                .join('，')}`
+            : '各带 A 端上限均为 0，折算通过能力为 0',
+        ),
+      ),
+    );
   }
 
   function renderResult(res: SolveResult): HTMLElement {
